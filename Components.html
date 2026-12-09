@@ -1,0 +1,13 @@
+<script>
+/* Components.html — คอมโพเนนต์ที่ใช้ร่วมกัน (Member + Admin) */
+function logoHtml(set) {
+  const u = set && set.GUILD_LOGO;
+  return `<div class="logo">${u ? `<img src="${esc(u)}" alt="logo" referrerpolicy="no-referrer">` : esc(String((set && set.GUILD_NAME) || 'G').slice(0, 2).toUpperCase())}</div>`;
+}
+function memberLine(m, att, party, attrs) {
+  const a = att[m.id] || { status: 'PENDING' };
+  return `<div class="mrow" ${attrs || ''}>${jobAv(m.job)}<div class="grow"><div class="nm">${esc(m.name)}${m.role !== 'Member' ? ` <span class="tag t-warn">${esc(m.role)}</span>` : ''}</div>
+    <div class="mut sm">${esc(m.job)} · Lv.${m.level}${a.status === 'ABSENT' && a.reason ? ' · ' + esc(a.reason) : ''}</div></div>${statusTag(a.status, party && party.reserve)}</div>`;
+}
+function dateTh(d) { if (!d) return '-'; const p = String(d).split('-'); return p.length === 3 ? `${p[2]}/${p[1]}/${p[0]}` : d; }
+</script>

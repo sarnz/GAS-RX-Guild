@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="th"><head><base target="_top"><meta charset="utf-8"><title>ROX Admin</title>
+<?!= include_('CSS') ?>
+</head><body>
+<div id="root"></div>
+<?!= include_('Modal') ?>
+<?!= include_('JS') ?>
+<?!= include_('Components') ?>
+<script>
+/* Admin Portal */
+const A = { d: null, x: null, user: null, tab: 'dash', type: 'GVG', aid: null, att: {}, f: { q: '', job: '', party: '', afilter: 'ALL' }, logs: [], lf: { activityId: '', action: '' } };
+const TABS = [['dash', 'layout-dashboard', 'Dashboard'], ['members', 'users', 'สมาชิก'], ['parties', 'swords', 'จัดปาร์ตี้'], ['att', 'clipboard-check', 'เช็กชื่อ'], ['acts', 'calendar', 'กิจกรรม'], ['logs', 'scroll-text', 'Logs'], ['set', 'settings', 'ตั้งค่า']];
+const byId = (arr, id) => arr.find(x => x.id === id);
+const isLeader = () => A.user && A.user.role === 'LEADER';
+window.onAuthLost = () => { setToken(null); A.user = null; toast('Session หมดอายุ กรุณา Login ใหม่', 'err'); showLogin(); };
+
+function showLogin() {
+  $('#root').innerHTML = `<div class="login"><div class="card"><div class="row" style="margin-bottom:14px"><div class="logo">${ic('shield', 26)}</div><div><h1 style="font-size:22px">Admin Portal</h1><div class="mut sm">สำหรับหัวกิลด์และรองหัวกิลด์</div></div></div>
+  <label class="f">Username<input class="inp" id="lu" autocomplete="username" maxlength="40"></label><label class="f">Password<input class="inp" id="lp" type="password" autocomplete="current-password"></label>
+  <button class="btn pri" style="width:100%" data-act="login">เข้าสู่ระบบ</button></div></div>`; icons();
+  $('#lp').addEventListener('keydown', e => { if (e.key === 'Enter') ACT.login($('[data-act=login]')); });
+}
+ACT.login = el => busy(el, async () => {
+  const r = await api('adminLogin', { username: $('#lu').value, password: $('#lp').value });
+  setToken(r.token); A.user = { username: r.username, role: r.role }; try { sessionStorage.setItem('rox_u', JSON.stringify(A.user)); } catch (e) {} await boot();
+});
+ACT.logout = async () => { try { await api('adminLogout'); } catch (e) {} setToken(null); A.user = null; showLogin(); };
+async function boot() {
+  $('#root').innerHTML = `<div class="main grid">${skeleton(6)}</div>`;
+  try {
+    const [d, x] = await Promise.all([api('getInitialData', { activityId: A.aid }), api('getAdminExtra')]);
+    A.d = d; A.x = x; A.aid = d.activityId; setAtt(d.attendance); const a = byId(d.activities, d.activityId); if (a && a.type !== 'EVENT') A.type = a.type;
+    shell();
+  } catch (e) { if (e.code !== 'AUTH') { toast(e.message, 'err'); showLogin(); } }
+}
+function setAtt(list) { A.att = {}; list.forEach(r => A.att[r.memberId] = r); }
+async function reload(withExtra) {
+  const [d, x] = await Promise.all([api('getInitialData', { activityId: A.aid }), withExtra === false ? A.x : api('getAdminExtra')]);
+  A.d = d; A.x = x; A.aid = d.activityId; setAtt(d.attendance); shell();
+}
+function shell() {
+  if (!A.user) { try { A.user = JSON.parse(sessionStorage.getItem('rox_u')); } catch (e) {} } if (!A.user) A.user = { username: '?', role: 'OFFICER' };
+  const nav = (c) => TABS.map(t => `<button class="${A.tab === t[0] ? 'on' : ''}" data-act="tab" data-t="${t[0]}">${ic(t[1], 20)}${c ? t[2] : '<span>' + t[2] + '</span>'}</button>`).join('');
+  $('#root').innerHTML = `<div class="shell"><aside class="side"><div class="row" style="padding:4px 8px 16px">${logoHtml(A.d.settings)}<div><b>${esc(A.d.settings.GUILD_NAME)}</b><div class="mut sm">Admin Portal</div></div></div>${nav(false)}<div class="grow"></div>
+    <div class="mut sm" style="padding:8px 14px">${esc(A.user.username)} · ${esc(A.user.role)}</div><button data-act="logout">${ic('log-out', 18)}<span>ออกจากระบบ</span></button></aside>
+    <main class="main" id="view"></main></div><nav class="nav">${nav(true)}<button data-act="logout">${ic('log-out', 20)}ออก</button></nav>`;
+  view();
+}
+function view() { $('#view').innerHTML = ({ dash: vDash, members: vMembers, parties: vParties, att: vAtt, acts: vActs, logs: vLogs, set: vSet })[A.tab](); icons(); if (A.tab === 'logs' && !A.logsLoaded) loadLogs(); }
+ACT.tab = el => { A.tab = el.dataset.t; shell(); };
+const head = (t, extra) => `<div class="row" style="justify-content:space-between;margin-bottom:16px"><h1 style="font-size:24px">${t}</h1><div class="row">${extra || ''}</div></div>`;
+const actSelect = (bind) => `<select class="inp" style="min-width:220px;width:auto" data-bind="${bind}" aria-label="กิจกรรม">${A.d.activities.map(a => `<option value="${esc(a.id)}" ${a.id === A.aid ? 'selected' : ''}>${esc(a.name)} · ${dateTh(a.date)}${a.status === 'CLOSED' ? ' (ปิด)' : ''}</option>`).join('')}</select>`;
+const mName = id => { const m = byId(A.d.members, id); return m ? m.name : (id || '-'); };
+const act0 = () => byId(A.d.activities, A.aid);
+
+/* ---------- Dashboard ---------- */
+function vDash() {
+  const ms = A.d.members.filter(m => m.active), c = { j: 0, a: 0 }; ms.forEach(m => { const s = (A.att[m.id] || {}).status; if (s === 'JOIN') c.j++; else if (s === 'ABSENT') c.a++; });
+  const ps = A.d.parties.filter(p => p.active && p.type === A.type), col = A.type === 'GVG' ? 'partyGVG' : 'partyKVM';
+  const incomplete = ps.filter(p => !p.reserve && ms.filter(m => m[col] === p.id).length < p.max).length;
+  const maxB = Math.max(1, ...A.x.stats.map(s => s.join + s.absent)), maxW = Math.max(1, ...A.x.weekly.map(w => w.count));
+  const jobs = {}; ms.forEach(m => jobs[m.job] = (jobs[m.job] || 0) + 1); const jl = Object.entries(jobs).sort((a, b) => b[1] - a[1]);
+  const act = A.d.activities.length ? act0() : null;
+  return head('Dashboard', actSelect('aSel') + `<div class="pills"><button class="btn sm ${A.type === 'GVG' ? 'on' : ''}" data-act="atype" data-t="GVG">GVG</button><button class="btn sm ${A.type === 'KVM' ? 'on' : ''}" data-act="atype" data-t="KVM">KVM</button></div>`) +
+  `<div class="grid g4">${statCard('สมาชิกทั้งหมด', ms.length, '', 'users')}${statCard('เข้าร่วม', c.j, 'var(--ok)', 'check-circle')}${statCard('แจ้งลา', c.a, 'var(--bad)', 'user-x')}${statCard('ยังไม่ตอบ', ms.length - c.j - c.a, 'var(--warn)', 'clock')}${statCard('Party (' + A.type + ')', ps.length, 'var(--sec)', 'swords')}${statCard('Party ไม่ครบ', incomplete, 'var(--warn)', 'alert-triangle')}</div>
+  <div class="grid g3" style="margin-top:16px">
+    <div class="card"><h3 style="font-size:15px">สถิติการเข้าร่วม (ล่าสุด 8 กิจกรรม)</h3><div class="bars" style="margin-top:14px">${A.x.stats.map(s => `<div class="bar" title="${esc(s.name)}"><span>${s.join}</span><i style="height:${s.join / maxB * 120}px"></i><span>${esc(dateTh(s.date).slice(0, 5))}</span></div>`).join('') || '<div class="empty">ยังไม่มีข้อมูล</div>'}</div></div>
+    <div class="card"><h3 style="font-size:15px">การแจ้งลารายสัปดาห์</h3><div class="bars" style="margin-top:14px">${A.x.weekly.map(w => `<div class="bar"><span>${w.count}</span><i style="height:${w.count / maxW * 120}px;background:linear-gradient(var(--bad),var(--warn))"></i><span>${esc(dateTh(w.week).slice(0, 5))}</span></div>`).join('')}</div></div>
+    <div class="card"><h3 style="font-size:15px">สัดส่วนอาชีพ</h3>${jl.map(([j, n]) => `<div style="margin-top:10px"><div class="row" style="justify-content:space-between"><span class="sm">${esc(j)}</span><span class="mut sm">${n}</span></div><div class="meter"><i style="width:${n / ms.length * 100}%"></i></div></div>`).join('') || '<div class="empty">-</div>'}</div></div>
+  <div class="card" style="margin-top:16px"><h3 style="font-size:15px;margin-bottom:6px">Recent Activity</h3>${A.x.recent.map(l => `<div class="mrow" style="cursor:default">${ic(l.action === 'ABSENT' ? 'user-x' : l.action === 'JOIN' ? 'check-circle' : 'activity', 18)}<div class="grow"><b>${esc(l.action)}</b> ${esc(mName(l.memberId))}<div class="mut sm">${esc(l.nw)}${l.reason ? '' : ''} · ${esc(l.actor)}</div></div><span class="mut sm">${esc(l.time)}</span></div>`).join('') || '<div class="empty">ยังไม่มีกิจกรรม</div>'}</div>`;
+}
+ACT.atype = el => { A.type = el.dataset.t; view(); };
+BIND.aSel = async el => { A.aid = el.value; await reload(false); };
+
+/* ---------- Members ---------- */
+function vMembers() {
+  const f = A.f, list = A.d.members.filter(m => (!f.q || m.name.toLowerCase().includes(f.q.toLowerCase())) && (!f.job || m.job === f.job) && (!f.party || m.partyGVG === f.party || m.partyKVM === f.party));
+  const pn = id => { const p = byId(A.d.parties, id); return p ? p.name : '-'; };
+  return head('จัดการสมาชิก', `<button class="btn" data-act="exportM">${ic('download', 16)} Export CSV</button>${isLeader() ? `<button class="btn" data-act="importM">${ic('upload', 16)} Import CSV</button>` : ''}<button class="btn pri" data-act="editM">${ic('user-plus', 16)} เพิ่มสมาชิก</button>`) +
+  `<div class="filters" style="margin-bottom:14px"><input class="inp" placeholder="ค้นหาชื่อ" id="mq" value="${esc(f.q)}" data-bind="mq"><select class="inp" data-bind="mjob">${opts(JOBS, f.job, 'ทุกอาชีพ')}</select>
+   <select class="inp" data-bind="mparty">${opts(A.d.parties.map(p => [p.id, p.type + ' · ' + p.name]), f.party, 'ทุก Party')}</select><div class="mut sm" style="align-self:center">${list.length} คน</div></div>
+  <div class="card" style="padding:8px"><table class="rt"><thead><tr><th>ตัวละคร</th><th>อาชีพ</th><th>Lv</th><th>Role</th><th>GVG</th><th>KVM</th><th>PIN</th><th>สถานะ</th><th></th></tr></thead><tbody>${list.map(m => `<tr>
+    <td data-l="ตัวละคร"><b>${esc(m.name)}</b></td><td data-l="อาชีพ">${esc(m.job)}</td><td data-l="Lv">${m.level}</td><td data-l="Role">${esc(m.role)}</td><td data-l="GVG">${esc(pn(m.partyGVG))}</td><td data-l="KVM">${esc(pn(m.partyKVM))}</td>
+    <td data-l="PIN">${m.hasPin ? '<span class="tag t-ok">ตั้งแล้ว</span>' : '<span class="tag t-warn">ยังไม่ตั้ง</span>'}</td><td data-l="สถานะ"><button class="btn sm ${m.active ? '' : 'bad'}" data-act="togM" data-id="${esc(m.id)}">${m.active ? 'ใช้งาน' : 'ปิดใช้งาน'}</button></td>
+    <td><div class="row" style="justify-content:flex-end;gap:6px"><button class="btn sm" data-act="editM" data-id="${esc(m.id)}" aria-label="แก้ไข">${ic('pencil', 15)}</button>${isLeader() ? `<button class="btn sm bad" data-act="delM" data-id="${esc(m.id)}" aria-label="ลบ">${ic('trash-2', 15)}</button>` : ''}</div></td></tr>`).join('') || '<tr><td colspan="9" class="empty">ไม่พบสมาชิก</td></tr>'}</tbody></table></div>`;
+}
+const keepFocus = id => { const e = $('#' + id), p = e && e.selectionStart; view(); const n = $('#' + id); if (n) { n.focus(); try { n.setSelectionRange(p, p); } catch (x) {} } };
+BIND.mq = el => { A.f.q = el.value; keepFocus('mq'); }; BIND.mjob = el => { A.f.job = el.value; view(); }; BIND.mparty = el => { A.f.party = el.value; view(); };
+ACT.editM = el => {
+  const m = el.dataset.id ? byId(A.d.members, el.dataset.id) : { name: '', job: JOBS[0], level: 150, role: 'Member', active: true };
+  openModal(`<h2>${m.id ? 'แก้ไขสมาชิก' : 'เพิ่มสมาชิก'}</h2><label class="f">ชื่อตัวละคร<input class="inp" name="name" maxlength="30" value="${esc(m.name)}"></label>
+  <div class="grid" style="grid-template-columns:1fr 1fr;gap:10px"><label class="f">อาชีพ<select class="inp" name="job">${opts(JOBS, m.job)}</select></label><label class="f">Level<input class="inp" name="level" type="number" min="1" max="200" value="${m.level}"></label></div>
+  <div class="grid" style="grid-template-columns:1fr 1fr;gap:10px"><label class="f">Role<select class="inp" name="role">${opts(['Member', 'Leader', 'Officer'], m.role)}</select></label><label class="f">PIN 4 หลัก<input class="inp" name="pin" inputmode="numeric" maxlength="4" autocomplete="off" placeholder="${m.hasPin ? 'เว้นว่าง = ไม่เปลี่ยน' : 'ตั้ง PIN'}"></label></div>
+  ${m.id ? `<label class="f"><input type="checkbox" name="active" ${m.active ? 'checked' : ''}> เปิดใช้งานสมาชิก</label>` : ''}
+  <div class="actions"><button class="btn" data-act="close">ยกเลิก</button><button class="btn pri" data-act="saveM" data-id="${esc(m.id || '')}">บันทึก</button></div>`);
+};
+ACT.saveM = el => busy(el, async () => { const v = formVals(); v.id = el.dataset.id || undefined; await api('saveMember', v); closeModal(); await reload(false); toast('บันทึกสมาชิกแล้ว'); });
+ACT.togM = el => busy(el, async () => { await api('toggleMember', { id: el.dataset.id }); await reload(false); toast('เปลี่ยนสถานะแล้ว'); });
+ACT.delM = async el => { if (await confirmBox('ลบ "' + mName(el.dataset.id) + '" ถาวร? (ประวัติใน Logs จะยังอยู่)', 'ลบ', true)) busy(el, async () => { await api('deleteMember', { id: el.dataset.id }); await reload(); toast('ลบสมาชิกแล้ว'); }); };
+ACT.exportM = () => { const pn = id => { const p = byId(A.d.parties, id); return p ? p.name : ''; };
+  downloadCSV('members.csv', [['CharacterName', 'Job', 'Level', 'Role', 'Party_GVG', 'Party_KVM', 'Active']].concat(A.d.members.map(m => [m.name, m.job, m.level, m.role, pn(m.partyGVG), pn(m.partyKVM), m.active]))); };
+ACT.importM = () => openModal(`<h2>Import สมาชิกจาก CSV</h2><p class="mut sm">หัวคอลัมน์: CharacterName, Job, Level, Role, PIN (PIN/Role ไม่บังคับ) — สูงสุด 500 แถว</p>
+  <input type="file" accept=".csv,text/csv" id="csvf" class="inp" style="padding-top:9px"><textarea class="inp" id="csvt" style="margin-top:10px" placeholder="หรือวางข้อมูล CSV ที่นี่"></textarea>
+  <div class="actions"><button class="btn" data-act="close">ยกเลิก</button><button class="btn pri" data-act="doImport">นำเข้า</button></div>`, true);
+BIND.csvf = () => {}; document.addEventListener('change', e => { if (e.target.id === 'csvf' && e.target.files[0]) { const r = new FileReader(); r.onload = () => $('#csvt').value = r.result; r.readAsText(e.target.files[0]); } });
+ACT.doImport = el => busy(el, async () => {
+  const rows = parseCSV($('#csvt').value); if (rows.length < 2) throw new Error('ไม่พบข้อมูล');
+  const h = rows[0].map(x => x.trim().toLowerCase()), ix = k => h.indexOf(k);
+  const data = rows.slice(1).map(r => ({ CharacterName: r[ix('charactername')], Job: r[ix('job')], Level: r[ix('level')], Role: ix('role') < 0 ? 'Member' : (r[ix('role')] || 'Member'), PIN: ix('pin') < 0 ? '' : r[ix('pin')] }));
+  const r = await api('importMembers', { rows: data }); closeModal(); await reload(false);
+  toast(`นำเข้า ${r.added} คน` + (r.errors.length ? ` · ข้าม ${r.errors.length} (${r.errors[0]})` : ''), r.errors.length ? 'err' : 'ok');
+});
+
+/* ---------- Parties (Drag & Drop) ---------- */
+function vParties() {
+  const col = A.type === 'GVG' ? 'partyGVG' : 'partyKVM', ps = A.d.parties.filter(p => p.active && p.type === A.type), ms = A.d.members.filter(m => m.active);
+  const chip = m => `<div class="chip" draggable="true" data-id="${esc(m.id)}" data-act="mvM">${jobAv(m.job)}<div class="grow"><div>${esc(m.name)}</div><div class="mut sm">${esc(m.job)}</div></div>${ic('grip-vertical', 16)}</div>`;
+  const un = ms.filter(m => !m[col] || !ps.some(p => p.id === m[col]));
+  return head('จัดปาร์ตี้', `<div class="pills"><button class="btn ${A.type === 'GVG' ? 'on' : ''}" data-act="atype" data-t="GVG">GVG</button><button class="btn ${A.type === 'KVM' ? 'on' : ''}" data-act="atype" data-t="KVM">KVM</button></div><button class="btn pri" data-act="editP">${ic('plus', 16)} สร้าง Party</button>`) +
+  `<p class="mut sm">ลากชื่อไปวางใน Party อื่น หรือแตะที่ชื่อเพื่อเลือก Party ปลายทาง (รองรับมือถือ) — การย้ายใน ${A.type} ไม่กระทบอีกกิจกรรม</p>
+  <div class="board">${ps.map(p => { const mem = ms.filter(m => m[col] === p.id); return `<div class="col" data-party="${esc(p.id)}"><div class="row" style="justify-content:space-between"><b>${esc(p.name)}${p.reserve ? ' <span class="tag t-res">สำรอง</span>' : ''}</b><span class="tag ${mem.length >= p.max ? 't-ok' : 't-warn'}">${mem.length}/${p.max}</span></div>
+    <div class="mut sm">หัวหน้า: ${esc(p.leaderId ? mName(p.leaderId) : '-')}</div>${mem.map(chip).join('')}<div style="margin-top:10px"><button class="btn sm" data-act="editP" data-id="${esc(p.id)}">${ic('pencil', 14)} แก้ไข</button></div></div>`; }).join('')}
+  <div class="col" data-party=""><b>ยังไม่มี Party <span class="tag t-mut">${un.length}</span></b>${un.map(chip).join('') || '<div class="empty sm">ทุกคนมี Party แล้ว</div>'}</div></div>`;
+}
+let dragId = null;
+document.addEventListener('dragstart', e => { const c = e.target.closest && e.target.closest('.chip'); if (c) { dragId = c.dataset.id; e.dataTransfer.effectAllowed = 'move'; try { e.dataTransfer.setData('text/plain', dragId); } catch (x) {} } });
+document.addEventListener('dragover', e => { const c = e.target.closest && e.target.closest('.col'); if (c && dragId) { e.preventDefault(); document.querySelectorAll('.col.over').forEach(x => x.classList.remove('over')); c.classList.add('over'); } });
+document.addEventListener('dragend', () => { dragId = null; document.querySelectorAll('.col.over').forEach(x => x.classList.remove('over')); });
+document.addEventListener('drop', e => { const c = e.target.closest && e.target.closest('.col'); if (c && dragId) { e.preventDefault(); const id = dragId; dragId = null; c.classList.remove('over'); doMove(id, c.dataset.party); } });
+async function doMove(id, to) {
+  const col = A.type === 'GVG' ? 'partyGVG' : 'partyKVM', m = byId(A.d.members, id), from = m[col] || '';
+  if (from === to) return;
+  const tp = byId(A.d.parties, to), fp = byId(A.d.parties, from);
+  if (from && !(await confirmBox(`ย้าย ${m.name} จาก ${fp ? fp.name : '-'} ไป ${tp ? tp.name : 'ไม่มี Party'} ?`, 'ย้าย'))) return;
+  try { await api('moveMember', { memberId: id, activityType: A.type, toPartyId: to }); m[col] = to; toast('ย้ายสมาชิกแล้ว'); closeModal(); view(); } catch (e) { toast(e.message, 'err'); }
+}
+ACT.mvM = el => { if (dragId) return; const m = byId(A.d.members, el.dataset.id), col = A.type === 'GVG' ? 'partyGVG' : 'partyKVM';
+  openModal(`<h2>ย้าย ${esc(m.name)}</h2><label class="f">Party (${A.type})<select class="inp" id="mvTo">${opts(A.d.parties.filter(p => p.active && p.type === A.type).map(p => [p.id, p.name]), m[col], 'ไม่มี Party')}</select></label>
+  <div class="actions"><button class="btn" data-act="close">ยกเลิก</button><button class="btn pri" data-act="mvGo" data-id="${esc(m.id)}">ย้าย</button></div>`); };
+ACT.mvGo = el => busy(el, async () => { const to = $('#mvTo').value; closeModal(); await doMove(el.dataset.id, to); });
+ACT.editP = el => {
+  const col = A.type === 'GVG' ? 'partyGVG' : 'partyKVM', p = el.dataset.id ? byId(A.d.parties, el.dataset.id) : { name: '', max: +A.d.settings.MAX_PARTY_SIZE || 5, reserve: false, leaderId: '' };
+  const mem = A.d.members.filter(m => p.id && m[col] === p.id);
+  openModal(`<h2>${p.id ? 'แก้ไข Party' : 'สร้าง Party (' + A.type + ')'}</h2><label class="f">ชื่อ Party<input class="inp" name="name" maxlength="30" value="${esc(p.name)}"></label>
+  <label class="f">สมาชิกสูงสุด<input class="inp" name="max" type="number" min="1" max="10" value="${p.max}"></label>
+  ${p.id ? `<label class="f">หัวหน้าปาร์ตี้<select class="inp" name="leaderId">${opts(mem.map(m => [m.id, m.name]), p.leaderId, '— ไม่กำหนด —')}</select></label>` : ''}
+  <label class="f"><input type="checkbox" name="reserve" ${p.reserve ? 'checked' : ''}> เป็น Party สำรอง</label>
+  <div class="actions">${p.id ? `<button class="btn bad" data-act="delP" data-id="${esc(p.id)}">ลบ</button>` : ''}<button class="btn" data-act="close">ยกเลิก</button><button class="btn pri" data-act="saveP" data-id="${esc(p.id || '')}">บันทึก</button></div>`);
+};
+ACT.saveP = el => busy(el, async () => { const v = formVals(); v.id = el.dataset.id || undefined; v.type = A.type; await api('saveParty', v); closeModal(); await reload(false); toast('บันทึก Party แล้ว'); });
+ACT.delP = async el => { if (await confirmBox('ลบ Party นี้? สมาชิกจะกลับไปอยู่ "ยังไม่มี Party"', 'ลบ', true)) busy(el, async () => { await api('deleteParty', { id: el.dataset.id }); await reload(false); toast('ลบ Party แล้ว'); }); };
+
+/* ---------- Attendance ---------- */
+function vAtt() {
+  const col = A.type === 'GVG' ? 'partyGVG' : 'partyKVM', f = A.f.afilter;
+  const rows = A.d.members.filter(m => m.active).map(m => ({ m, a: A.att[m.id] || { status: 'PENDING', reason: '', updatedAt: '' } })).filter(r => f === 'ALL' || r.a.status === f);
+  return head('เช็กชื่อ', actSelect('aSel') + `<button class="btn" data-act="exportA">${ic('download', 16)} Export</button>`) +
+  `<div class="pills" style="margin-bottom:14px">${[['ALL', 'ทั้งหมด'], ['ABSENT', 'เฉพาะคนลา'], ['PENDING', 'เฉพาะยังไม่ตอบ'], ['JOIN', 'เข้าร่วม']].map(x => `<button class="btn sm ${f === x[0] ? 'on' : ''}" data-act="af" data-v="${x[0]}">${x[1]}</button>`).join('')}</div>
+  <div class="card" style="padding:8px"><table class="rt"><thead><tr><th>ตัวละคร</th><th>อาชีพ</th><th>Party</th><th>สถานะ</th><th>เหตุผล</th><th>อัปเดต</th><th>ปรับสถานะ</th></tr></thead><tbody>${rows.map(({ m, a }) => { const p = byId(A.d.parties, m[col]);
+    return `<tr><td data-l="ตัวละคร"><b>${esc(m.name)}</b></td><td data-l="อาชีพ">${esc(m.job)}</td><td data-l="Party">${esc(p ? p.name : '-')}</td><td data-l="สถานะ">${statusTag(a.status)}</td><td data-l="เหตุผล">${esc(a.reason || '-')}</td><td data-l="อัปเดต" class="mut sm">${esc(a.updatedAt || '-')}</td>
+    <td><div class="row" style="justify-content:flex-end;gap:6px"><button class="btn sm" data-act="aset" data-s="JOIN" data-id="${esc(m.id)}">เข้าร่วม</button><button class="btn sm bad" data-act="aset" data-s="ABSENT" data-id="${esc(m.id)}">ลา</button><button class="btn sm" data-act="aset" data-s="PENDING" data-id="${esc(m.id)}">รอ</button></div></td></tr>`; }).join('') || '<tr><td colspan="7" class="empty">ไม่มีข้อมูล</td></tr>'}</tbody></table></div>`;
+}
+ACT.af = el => { A.f.afilter = el.dataset.v; view(); };
+async function setAtt1(id, status, reason) { const r = await api('adminSetAttendance', { activityId: A.aid, memberId: id, status, reason }); A.att[id] = r; closeModal(); view(); toast('อัปเดตสถานะแล้ว'); }
+ACT.aset = el => {
+  if (!A.aid) return toast('ยังไม่มีกิจกรรม', 'err');
+  if (el.dataset.s !== 'ABSENT') return busy(el, () => setAtt1(el.dataset.id, el.dataset.s, ''));
+  openModal(`<h2>แจ้งลาแทน ${esc(mName(el.dataset.id))}</h2><label class="f">เหตุผล<select class="inp" name="preset">${opts(REASONS)}</select></label><label class="f">หรือกรอกเอง<input class="inp" name="custom" maxlength="100"></label>
+  <div class="actions"><button class="btn" data-act="close">ยกเลิก</button><button class="btn pri" data-act="asetGo" data-id="${esc(el.dataset.id)}">ยืนยัน</button></div>`);
+};
+ACT.asetGo = el => busy(el, () => { const v = formVals(); return setAtt1(el.dataset.id, 'ABSENT', (v.custom || '').trim() || v.preset); });
+ACT.exportA = () => { const a = act0() || {}; downloadCSV('attendance-' + (a.date || 'x') + '.csv', [['Character', 'Job', 'Status', 'Reason', 'UpdatedAt']].concat(A.d.members.filter(m => m.active).map(m => { const r = A.att[m.id] || {}; return [m.name, m.job, r.status || 'PENDING', r.reason || '', r.updatedAt || '']; }))); };
+
+/* ---------- Activities ---------- */
+function vActs() {
+  return head('จัดการกิจกรรม', `<button class="btn" data-act="resetA">${ic('rotate-ccw', 16)} Reset Attendance</button><button class="btn pri" data-act="editA">${ic('plus', 16)} สร้างกิจกรรม</button>`) +
+  `<div class="card" style="padding:8px"><table class="rt"><thead><tr><th>กิจกรรม</th><th>ประเภท</th><th>วันที่</th><th>เวลา</th><th>สถานะ</th><th></th></tr></thead><tbody>${A.d.activities.map(a => `<tr><td data-l="กิจกรรม"><b>${esc(a.name)}</b><div class="mut sm">${esc(a.desc)}</div></td><td data-l="ประเภท">${esc(a.type)}</td><td data-l="วันที่">${dateTh(a.date)}</td><td data-l="เวลา">${esc(a.start)}-${esc(a.end)}</td>
+    <td data-l="สถานะ"><span class="tag ${a.status === 'OPEN' ? 't-ok' : 't-mut'}">${a.status}</span></td><td><div class="row" style="justify-content:flex-end;gap:6px"><button class="btn sm" data-act="viewA" data-id="${esc(a.id)}">ดูเช็กชื่อ</button><button class="btn sm" data-act="editA" data-id="${esc(a.id)}">${ic('pencil', 14)}</button></div></td></tr>`).join('') || '<tr><td colspan="6" class="empty">ยังไม่มีกิจกรรม</td></tr>'}</tbody></table></div>`;
+}
+ACT.viewA = el => busy(el, async () => { A.aid = el.dataset.id; await reload(false); const a = act0(); if (a && a.type !== 'EVENT') A.type = a.type; A.tab = 'att'; shell(); });
+ACT.editA = el => {
+  const a = el.dataset.id ? byId(A.d.activities, el.dataset.id) : { name: '', type: A.type, date: new Date().toISOString().slice(0, 10), start: '19:30', end: '21:00', desc: '', status: 'OPEN' };
+  openModal(`<h2>${a.id ? 'แก้ไขกิจกรรม' : 'สร้างกิจกรรม'}</h2><label class="f">ชื่อกิจกรรม<input class="inp" name="name" maxlength="60" value="${esc(a.name)}"></label>
+  <div class="grid" style="grid-template-columns:1fr 1fr;gap:10px"><label class="f">ประเภท<select class="inp" name="type">${opts(['GVG', 'KVM', 'EVENT'], a.type)}</select></label><label class="f">สถานะ<select class="inp" name="status">${opts(['OPEN', 'CLOSED'], a.status)}</select></label></div>
+  <div class="grid" style="grid-template-columns:1.2fr 1fr 1fr;gap:10px"><label class="f">วันที่<input class="inp" name="date" type="date" value="${esc(a.date)}"></label><label class="f">เริ่ม<input class="inp" name="start" type="time" value="${esc(a.start)}"></label><label class="f">สิ้นสุด<input class="inp" name="end" type="time" value="${esc(a.end)}"></label></div>
+  <label class="f">รายละเอียด<textarea class="inp" name="desc" maxlength="300">${esc(a.desc)}</textarea></label>
+  <div class="actions"><button class="btn" data-act="close">ยกเลิก</button><button class="btn pri" data-act="saveA" data-id="${esc(a.id || '')}">บันทึก</button></div>`);
+};
+ACT.saveA = el => busy(el, async () => { const v = formVals(); v.id = el.dataset.id || undefined; const r = await api('saveActivity', v); closeModal(); if (!v.id) A.aid = r.id; await reload(false); toast('บันทึกกิจกรรมแล้ว'); });
+ACT.resetA = () => openModal(`<h2>Reset Attendance</h2><p class="mut sm">สถานะทุกคนในกิจกรรมที่เลือกจะกลับเป็น "รอยืนยัน" ประวัติเดิมถูกเก็บไว้ใน Logs (ไม่ลบ)</p><label class="f">กิจกรรม<select class="inp" id="rsA">${opts(A.d.activities.map(a => [a.id, a.name + ' · ' + dateTh(a.date)]), A.aid)}</select></label>
+  <div class="actions"><button class="btn" data-act="close">ยกเลิก</button><button class="btn bad" data-act="doReset">Reset</button></div>`);
+ACT.doReset = el => busy(el, async () => { const r = await api('resetAttendance', { activityId: $('#rsA').value }); closeModal(); A.aid = $('#rsA') ? A.aid : A.aid; await reload(); toast(`Reset แล้ว ${r.reset} รายการ`); });
+
+/* ---------- Logs ---------- */
+function vLogs() {
+  const acts = ['JOIN', 'ABSENT', 'PENDING', 'RESET', 'PARTY_CHANGE', 'MEMBER_CREATE', 'MEMBER_UPDATE', 'MEMBER_DELETE', 'PARTY_CREATE', 'PARTY_EDIT', 'PARTY_DELETE', 'ACTIVITY_CREATE', 'ACTIVITY_EDIT', 'SETTINGS'];
+  return head('Attendance Logs', `<button class="btn" data-act="exportL">${ic('download', 16)} Export</button>`) + `<div class="filters" style="margin-bottom:14px;grid-template-columns:1fr 1fr"><select class="inp" data-bind="lact">${opts(A.d.activities.map(a => [a.id, a.name + ' · ' + dateTh(a.date)]), A.lf.activityId, 'ทุกกิจกรรม')}</select><select class="inp" data-bind="lact2">${opts(acts, A.lf.action, 'ทุก Action')}</select></div>
+  <div class="card" style="padding:8px" id="logbox"><div class="skel"></div></div>`;
+}
+async function loadLogs() { A.logsLoaded = true; try { A.logs = await api('getLogs', { activityId: A.lf.activityId, action: A.lf.action, limit: 200 }); } catch (e) { toast(e.message, 'err'); } const b = $('#logbox'); if (!b) return;
+  b.innerHTML = `<table class="rt"><thead><tr><th>เวลา</th><th>Action</th><th>สมาชิก</th><th>ค่าเดิม</th><th>ค่าใหม่</th><th>ผู้ทำ</th></tr></thead><tbody>${A.logs.map(l => `<tr><td data-l="เวลา" class="mut sm">${esc(l.time)}</td><td data-l="Action"><span class="tag t-res">${esc(l.action)}</span></td><td data-l="สมาชิก">${esc(l.memberId ? mName(l.memberId) : '-')}</td><td data-l="ค่าเดิม">${esc(l.old || '-')}</td><td data-l="ค่าใหม่">${esc(l.nw || '-')}</td><td data-l="ผู้ทำ" class="mut sm">${esc(l.actor)}</td></tr>`).join('') || '<tr><td colspan="6" class="empty">ไม่มี Log</td></tr>'}</tbody></table>`; }
+BIND.lact = el => { A.lf.activityId = el.value; A.logsLoaded = false; loadLogs(); }; BIND.lact2 = el => { A.lf.action = el.value; A.logsLoaded = false; loadLogs(); };
+ACT.exportL = () => downloadCSV('logs.csv', [['Time', 'Action', 'Member', 'Old', 'New', 'Reason', 'Actor']].concat(A.logs.map(l => [l.time, l.action, mName(l.memberId), l.old, l.nw, l.reason, l.actor])));
+
+/* ---------- Settings ---------- */
+function vSet() {
+  const s = A.d.settings, chk = (k, label) => `<label class="f"><input type="checkbox" name="${k}" ${s[k] === 'TRUE' ? 'checked' : ''}> ${label}</label>`;
+  return head('ตั้งค่ากิลด์') + `<div class="grid g3"><div class="card" id="setf"><h3 style="margin-bottom:12px">ทั่วไป</h3><label class="f">ชื่อกิลด์<input class="inp" name="GUILD_NAME" maxlength="40" value="${esc(s.GUILD_NAME)}"></label>
+  <label class="f">URL โลโก้ (https)<input class="inp" name="GUILD_LOGO" value="${esc(s.GUILD_LOGO)}"></label><label class="f">ขนาด Party เริ่มต้น<input class="inp" name="MAX_PARTY_SIZE" type="number" min="1" max="10" value="${esc(s.MAX_PARTY_SIZE)}"></label>
+  <label class="f">กิจกรรมเริ่มต้น<select class="inp" name="DEFAULT_ACTIVITY">${opts(['GVG', 'KVM'], s.DEFAULT_ACTIVITY)}</select></label>${chk('ENABLE_PIN', 'บังคับ PIN เมื่อสมาชิกเปลี่ยนสถานะ')}${chk('SHOW_MEMBER_HISTORY', 'แสดงประวัติการลาให้สมาชิก')}
+  <h3 style="margin:8px 0 12px">Discord / Reset อัตโนมัติ</h3>${chk('ENABLE_DISCORD', 'เปิดแจ้งเตือน Discord')}${chk('DISCORD_NOTIFY_JOIN', 'แจ้งเตือนเมื่อเข้าร่วมด้วย')}${chk('AUTO_RESET_ENABLED', 'เปิด Reset อัตโนมัติ (ต้องติดตั้ง Trigger)')}
+  <p class="mut sm">Webhook URL ตั้งใน Script Properties เท่านั้น (ไม่แสดงที่นี่)</p><button class="btn pri" data-act="saveS" ${isLeader() ? '' : 'disabled'}>บันทึกการตั้งค่า</button></div>
+  <div class="card"><h3 style="margin-bottom:12px">บัญชีของฉัน</h3><label class="f">Password เดิม<input class="inp" id="op" type="password" autocomplete="current-password"></label><label class="f">Password ใหม่ (8+ ตัว)<input class="inp" id="np" type="password" autocomplete="new-password"></label><button class="btn" data-act="chPw">เปลี่ยน Password</button></div>
+  ${isLeader() ? `<div class="card"><h3 style="margin-bottom:12px">เพิ่ม Admin</h3><label class="f">Username<input class="inp" id="nu" maxlength="40"></label><label class="f">Password (8+ ตัว)<input class="inp" id="npw" type="password" autocomplete="new-password"></label><label class="f">Role<select class="inp" id="nr"><option value="OFFICER">OFFICER (รองหัวกิลด์)</option><option value="LEADER">LEADER</option></select></label><button class="btn" data-act="addAdm">เพิ่ม Admin</button></div>` : ''}</div>`;
+}
+ACT.saveS = el => busy(el, async () => { await api('saveSettings', { settings: formVals($('#setf')) }); await reload(false); toast('บันทึกการตั้งค่าแล้ว'); });
+ACT.chPw = el => busy(el, async () => { await api('changePassword', { oldPassword: $('#op').value, newPassword: $('#np').value }); $('#op').value = $('#np').value = ''; toast('เปลี่ยน Password แล้ว'); });
+ACT.addAdm = el => busy(el, async () => { await api('saveAdmin', { username: $('#nu').value, password: $('#npw').value, role: $('#nr').value }); $('#nu').value = $('#npw').value = ''; toast('เพิ่ม Admin แล้ว'); });
+
+if (TOKEN) boot(); else showLogin();
+</script></body></html>

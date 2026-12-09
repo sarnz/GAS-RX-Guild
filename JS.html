@@ -1,0 +1,83 @@
+<script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+<script>
+/* JS.html — ตัวช่วยกลาง: API wrapper (Promise), Toast, Modal, CSV, Event delegation */
+const $ = (s, r) => (r || document).querySelector(s);
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let TOKEN = null; try { TOKEN = sessionStorage.getItem('rox_t'); } catch (e) {}
+function setToken(t) { TOKEN = t; try { t ? sessionStorage.setItem('rox_t', t) : sessionStorage.removeItem('rox_t'); } catch (e) {} }
+function api(action, payload) {
+  return new Promise((res, rej) => {
+    google.script.run
+      .withSuccessHandler(r => {
+        if (r && r.ok) return res(r.data);
+        const e = new Error((r && r.error) || 'เกิดข้อผิดพลาด'); e.code = r && r.code;
+        if (e.code === 'AUTH' && window.onAuthLost) window.onAuthLost();
+        rej(e);
+      })
+      .withFailureHandler(e => rej(new Error((e && e.message) || 'เชื่อมต่อเซิร์ฟเวอร์ไม่ได้')))
+      .api(action, TOKEN, payload || {});
+  });
+}
+const ic = (n, s) => `<i data-lucide="${n}" style="width:${s || 18}px;height:${s || 18}px"></i>`;
+const icons = () => { try { window.lucide && lucide.createIcons(); } catch (e) {} };
+function toast(msg, type) {
+  const d = document.createElement('div'); d.className = 'toast ' + (type || 'ok'); d.textContent = msg;
+  $('#toasts').appendChild(d); setTimeout(() => d.remove(), 3800);
+}
+function openModal(html, wide) {
+  const r = $('#modal-root'); r.innerHTML = `<div class="modal ${wide ? 'wide' : ''}">${html}</div>`; r.classList.add('open'); icons();
+  const f = r.querySelector('input:not([type=radio]),select,textarea'); if (f && window.innerWidth > 700) f.focus();
+}
+function closeModal() { const r = $('#modal-root'); r.classList.remove('open'); r.innerHTML = ''; }
+function confirmBox(msg, label, danger) {
+  return new Promise(res => {
+    openModal(`<h2>ยืนยันการทำรายการ</h2><p class="mut">${esc(msg)}</p><div class="actions"><button class="btn" data-act="cfNo">ยกเลิก</button><button class="btn ${danger ? 'bad' : 'pri'}" data-act="cfYes">${esc(label || 'ยืนยัน')}</button></div>`);
+    ACT.cfNo = () => { closeModal(); res(false); }; ACT.cfYes = () => { closeModal(); res(true); };
+  });
+}
+async function busy(btn, fn) {
+  if (btn && btn.disabled) return; if (btn) btn.disabled = true;
+  try { return await fn(); } catch (e) { toast(e.message, 'err'); } finally { if (btn) btn.disabled = false; }
+}
+const ACT = {}, BIND = {};
+document.addEventListener('click', e => {
+  if (e.target.id === 'modal-root') return closeModal();
+  const el = e.target.closest('[data-act]'); if (el && ACT[el.dataset.act]) ACT[el.dataset.act](el, e);
+});
+['input', 'change'].forEach(ev => document.addEventListener(ev, e => { const el = e.target.closest('[data-bind]'); if (el && BIND[el.dataset.bind]) BIND[el.dataset.bind](el); }));
+document.addEventListener('keydown', e => { if (e.key === 'Escape') closeModal(); });
+ACT.close = closeModal;
+
+const STATUS = { JOIN: ['เข้าร่วม', 't-ok'], ABSENT: ['แจ้งลา', 't-bad'], PENDING: ['รอยืนยัน', 't-mut'] };
+const REASONS = ['ติดงาน', 'ติดธุระ', 'ไม่ว่าง', 'ไม่สามารถเข้าเกมได้'];
+const JOBS = ['Lord Knight','Paladin','High Wizard','Professor','Sniper','Assassin Cross','Stalker','High Priest','Champion','Whitesmith','Creator'];
+function jobAv(job) {
+  let h = 0; for (const c of String(job)) h = (h * 31 + c.charCodeAt(0)) % 360;
+  const ini = String(job).split(' ').map(w => w[0]).join('').slice(0, 2).toUpperCase();
+  return `<div class="av" style="background:hsl(${h} 55% 24%);color:hsl(${h} 90% 78%)">${esc(ini)}</div>`;
+}
+function statusTag(status, reserve) {
+  if (reserve && status !== 'ABSENT') return '<span class="tag t-res">สำรอง</span>';
+  const s = STATUS[status] || STATUS.PENDING; return `<span class="tag ${s[1]}">${s[0]}</span>`;
+}
+function statCard(label, val, color, icon) {
+  return `<div class="card stat"><div class="l">${ic(icon, 16)}${esc(label)}</div><div class="n" style="color:${color || 'inherit'}">${esc(val)}</div></div>`;
+}
+const skeleton = n => Array.from({ length: n || 4 }, () => '<div class="skel"></div>').join('');
+function formVals(root) {
+  const o = {}; (root || $('#modal-root')).querySelectorAll('[name]').forEach(el => {
+    if (el.type === 'checkbox') o[el.name] = el.checked; else if (el.type === 'radio') { if (el.checked) o[el.name] = el.value; } else o[el.name] = el.value;
+  }); return o;
+}
+function opts(list, sel, blank) { return (blank ? `<option value="">${esc(blank)}</option>` : '') + list.map(x => { const v = Array.isArray(x) ? x[0] : x, l = Array.isArray(x) ? x[1] : x; return `<option value="${esc(v)}" ${String(v) === String(sel) ? 'selected' : ''}>${esc(l)}</option>`; }).join(''); }
+/* CSV */
+function toCSV(rows) { return '\ufeff' + rows.map(r => r.map(c => { c = String(c == null ? '' : c); if (/^[=+\-@]/.test(c)) c = "'" + c; return /[",\n]/.test(c) ? '"' + c.replace(/"/g, '""') + '"' : c; }).join(',')).join('\n'); }
+function downloadCSV(name, rows) { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([toCSV(rows)], { type: 'text/csv;charset=utf-8' })); a.download = name; document.body.appendChild(a); a.click(); a.remove(); }
+function parseCSV(t) {
+  const rows = []; let r = [], c = '', q = false; t = t.replace(/^\ufeff/, '');
+  for (let i = 0; i < t.length; i++) { const ch = t[i];
+    if (q) { if (ch === '"') { if (t[i + 1] === '"') { c += '"'; i++; } else q = false; } else c += ch; }
+    else if (ch === '"') q = true; else if (ch === ',') { r.push(c); c = ''; } else if (ch === '\n' || ch === '\r') { if (ch === '\r' && t[i + 1] === '\n') i++; r.push(c); c = ''; if (r.some(x => x !== '')) rows.push(r); r = []; } else c += ch; }
+  r.push(c); if (r.some(x => x !== '')) rows.push(r); return rows;
+}
+</script>

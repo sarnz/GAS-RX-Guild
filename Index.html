@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="th"><head><base target="_top"><meta charset="utf-8"><title>ROX Guild</title>
+<?!= include_('CSS') ?>
+</head><body>
+<div class="wrap" id="app"><div class="grid g4"><div class="skel"></div><div class="skel"></div><div class="skel"></div><div class="skel"></div></div></div>
+<nav class="nav" id="nav"></nav>
+<?!= include_('Modal') ?>
+<?!= include_('JS') ?>
+<?!= include_('Components') ?>
+<script>
+/* Member Portal */
+const st = { d: null, type: 'GVG', aid: null, att: {}, tab: 'parties', f: { q: '', job: '', party: '', status: '' } };
+const byId = (arr, id) => arr.find(x => x.id === id);
+
+async function load(aid) {
+  try {
+    const d = await api('getInitialData', { activityId: aid || null });
+    st.d = d; st.aid = d.activityId; st.att = {}; d.attendance.forEach(r => st.att[r.memberId] = r);
+    const a = byId(d.activities, d.activityId); if (a && a.type !== 'EVENT') st.type = a.type;
+    render();
+  } catch (e) { $('#app').innerHTML = `<div class="card empty">${ic('alert-triangle', 28)}<p>${esc(e.message)}</p><button class="btn pri" data-act="reload">ลองใหม่</button></div>`; icons(); }
+}
+ACT.reload = () => load(st.aid);
+const actOf = () => st.d && byId(st.d.activities, st.aid);
+const activeMembers = () => st.d.members.filter(m => m.active);
+function counts() {
+  const ms = activeMembers(); let j = 0, a = 0;
+  ms.forEach(m => { const s = (st.att[m.id] || {}).status; if (s === 'JOIN') j++; else if (s === 'ABSENT') a++; });
+  return { total: ms.length, j, a, p: ms.length - j - a };
+}
+function pickType(t) {
+  const acts = st.d.activities.filter(a => a.type === t && a.status === 'OPEN').sort((x, y) => x.date < y.date ? -1 : 1);
+  const today = new Date().toISOString().slice(0, 10), n = acts.find(a => a.date >= today) || acts[acts.length - 1] || st.d.activities.find(a => a.type === t);
+  st.type = t; if (n && n.id !== st.aid) load(n.id); else render();
+}
+function matches(m, party) {
+  const f = st.f, a = (st.att[m.id] || {}).status || 'PENDING';
+  if (f.q && !m.name.toLowerCase().includes(f.q.toLowerCase())) return false;
+  if (f.job && m.job !== f.job) return false;
+  if (f.party && (!party || party.id !== f.party)) return false;
+  if (f.status && a !== f.status) return false;
+  return true;
+}
+function render() {
+  const d = st.d, set = d.settings, act = actOf(), c = counts();
+  const typeActs = d.activities.filter(a => a.type === st.type);
+  const filtering = st.f.q || st.f.job || st.f.party || st.f.status;
+  const parties = d.parties.filter(p => p.active && p.type === st.type);
+  const col = st.type === 'GVG' ? 'partyGVG' : 'partyKVM';
+  let body;
+  if (st.tab === 'parties') {
+    const cards = parties.map(p => {
+      const all = activeMembers().filter(m => m[col] === p.id), shown = all.filter(m => matches(m, p));
+      if (filtering && !shown.length) return '';
+      return `<div class="card"><div class="row" style="justify-content:space-between;margin-bottom:6px"><h3>${esc(p.name)}${p.reserve ? ' <span class="tag t-res">สำรอง</span>' : ''}</h3><span class="tag ${all.length >= p.max ? 't-ok' : 't-warn'}">${all.length}/${p.max}</span></div>
+        ${shown.map(m => memberLine(m, st.att, p, `data-act="member" data-id="${esc(m.id)}"`)).join('') || '<div class="empty sm">ยังไม่มีสมาชิก</div>'}</div>`;
+    }).join('');
+    body = cards ? `<div class="grid g3">${cards}</div>` : `<div class="card empty">${ic('users', 28)}<p>${filtering ? 'ไม่พบผลลัพธ์ที่ตรงกับตัวกรอง' : 'ยังไม่มี Party สำหรับกิจกรรมนี้'}</p></div>`;
+  } else {
+    const list = activeMembers().filter(m => matches(m, d.parties.find(p => p.id === m[col])));
+    body = `<div class="card">${list.map(m => { const p = d.parties.find(x => x.id === m.partyGVG), k = d.parties.find(x => x.id === m.partyKVM);
+      return memberLine(m, st.att, null, `data-act="member" data-id="${esc(m.id)}"`).replace('</div></div><span', ` · GVG: ${esc(p ? p.name : '-')} · KVM: ${esc(k ? k.name : '-')}</div></div><span`); }).join('') || '<div class="empty">ไม่พบสมาชิก</div>'}</div>`;
+  }
+  $('#app').innerHTML = `
+  <div class="card hdr">${logoHtml(set)}<div class="grow"><h1 style="font-size:24px">${esc(set.GUILD_NAME)}</h1><div class="mut sm">ยินดีต้อนรับลูกกิลด์ — กดที่ชื่อตัวเองเพื่อยืนยันเข้าร่วมหรือแจ้งลา</div></div>
+    <div><div class="mut sm">กิจกรรมถัดไป</div><div style="color:var(--sec);font-weight:600">${act ? esc(act.name) + ' · ' + dateTh(act.date) + ' ' + esc(act.start) : 'ยังไม่มีกิจกรรม'}</div></div>
+    <div class="pills"><button class="btn ${st.type === 'GVG' ? 'pri' : ''}" data-act="type" data-t="GVG">GVG</button><button class="btn ${st.type === 'KVM' ? 'pri' : ''}" data-act="type" data-t="KVM">KVM</button></div></div>
+  <div class="row"><label class="grow sm mut">กิจกรรม (${st.type})<select class="inp" data-bind="act" style="margin-top:4px">${typeActs.map(a => `<option value="${esc(a.id)}" ${a.id === st.aid ? 'selected' : ''}>${esc(a.name)} · ${dateTh(a.date)} ${a.status === 'CLOSED' ? '(ปิดแล้ว)' : ''}</option>`).join('') || '<option>ไม่มีกิจกรรม</option>'}</select></label></div>
+  <div class="grid g4">${statCard('สมาชิกทั้งหมด', c.total, '', 'users')}${statCard('ยืนยันเข้าร่วม', c.j, 'var(--ok)', 'check-circle')}${statCard('แจ้งลา', c.a, 'var(--bad)', 'user-x')}${statCard('ยังไม่ตอบกลับ', c.p, 'var(--warn)', 'clock')}</div>
+  <div class="filters"><input class="inp" id="q" placeholder="ค้นหาชื่อตัวละคร" aria-label="ค้นหา" value="${esc(st.f.q)}" data-bind="q">
+    <select class="inp" data-bind="job" aria-label="อาชีพ">${opts(JOBS, st.f.job, 'ทุกอาชีพ')}</select>
+    <select class="inp" data-bind="party" aria-label="Party">${opts(parties.map(p => [p.id, p.name]), st.f.party, 'ทุก Party')}</select>
+    <select class="inp" data-bind="status" aria-label="สถานะ">${opts([['JOIN', 'เข้าร่วม'], ['ABSENT', 'แจ้งลา'], ['PENDING', 'รอยืนยัน']], st.f.status, 'ทุกสถานะ')}</select></div>
+  <div id="list">${body}</div>`;
+  $('#nav').innerHTML = [['parties', 'layout-grid', 'Party'], ['members', 'search', 'สมาชิก']].map(t => `<button class="${st.tab === t[0] ? 'on' : ''}" data-act="tab" data-t="${t[0]}">${ic(t[1], 20)}${t[2]}</button>`).join('');
+  icons();
+}
+function refreshList() { const q = $('#q'), pos = q && q.selectionStart, focus = document.activeElement === q; render(); if (focus) { const n = $('#q'); n.focus(); n.setSelectionRange(pos, pos); } }
+ACT.type = el => pickType(el.dataset.t);
+ACT.tab = el => { st.tab = el.dataset.t; render(); };
+BIND.act = el => load(el.value);
+['q', 'job', 'party', 'status'].forEach(k => BIND[k] = el => { st.f[k] = el.value; refreshList(); });
+
+ACT.member = el => {
+  const m = byId(st.d.members, el.dataset.id), act = actOf(), set = st.d.settings; if (!m || !act) return toast('ไม่มีกิจกรรมให้ตอบ', 'err');
+  const a = st.att[m.id] || { status: 'PENDING' }, gp = byId(st.d.parties, m.partyGVG), kp = byId(st.d.parties, m.partyKVM), closed = act.status !== 'OPEN';
+  const pin = set.ENABLE_PIN === 'TRUE';
+  openModal(`<h2>${esc(m.name)}</h2>
+    <div class="row" style="margin-bottom:12px">${jobAv(m.job)}<div class="grow"><div>${esc(m.job)} · Lv.${m.level}</div><div class="mut sm">GVG: ${esc(gp ? gp.name : '-')} · KVM: ${esc(kp ? kp.name : '-')}</div></div>${statusTag(a.status)}</div>
+    <div class="card" style="padding:12px;margin-bottom:14px"><div class="mut sm">กิจกรรมที่ตอบ</div><b>${esc(act.name)}</b> <span class="mut sm">${dateTh(act.date)} ${esc(act.start)}-${esc(act.end)}</span></div>
+    ${closed ? '<p class="tag t-warn">กิจกรรมนี้ปิดแล้ว ไม่สามารถเปลี่ยนสถานะได้</p>' : `
+    <div class="row" style="flex-wrap:nowrap"><label class="radio"><input type="radio" name="status" value="JOIN" ${a.status === 'JOIN' ? 'checked' : ''}><span class="opt j">${ic('check', 18)} เข้าร่วม</span></label>
+      <label class="radio"><input type="radio" name="status" value="ABSENT" ${a.status === 'ABSENT' ? 'checked' : ''}><span class="opt a">${ic('x', 18)} แจ้งลา</span></label></div>
+    <div id="rs" style="display:${a.status === 'ABSENT' ? 'block' : 'none'};margin-top:12px"><label class="f">เหตุผล<select class="inp" name="preset">${opts(REASONS.concat(['อื่น ๆ (กรอกเอง)']), REASONS.includes(a.reason) ? a.reason : (a.reason ? 'อื่น ๆ (กรอกเอง)' : ''))}</select></label>
+      <label class="f" id="cu" style="display:none">กรอกเหตุผลเอง<input class="inp" name="custom" maxlength="100" value="${REASONS.includes(a.reason) ? '' : esc(a.reason || '')}"></label></div>
+    ${pin ? '<label class="f" style="margin-top:12px">PIN 4 หลัก<input class="inp" name="pin" type="password" inputmode="numeric" maxlength="4" autocomplete="off" placeholder="••••"></label>' : ''}`}
+    <div class="actions">${set.SHOW_MEMBER_HISTORY === 'TRUE' ? `<button class="btn sm" data-act="hist" data-id="${esc(m.id)}">${ic('history', 16)} ประวัติการลา</button>` : ''}<button class="btn" data-act="close">ยกเลิก</button>${closed ? '' : `<button class="btn pri" data-act="save" data-id="${esc(m.id)}">ยืนยัน</button>`}</div>`);
+  const sync = () => { if (!$('#rs')) return; const v = formVals().status; $('#rs').style.display = v === 'ABSENT' ? 'block' : 'none'; $('#cu').style.display = formVals().preset.startsWith('อื่น ๆ') ? 'block' : 'none'; };
+  $('#modal-root').onchange = sync; sync();
+};
+ACT.save = el => busy(el, async () => {
+  const v = formVals(); if (!v.status) return toast('กรุณาเลือกเข้าร่วมหรือแจ้งลา', 'err');
+  const reason = v.preset && v.preset.startsWith('อื่น ๆ') ? (v.custom || '').trim() : v.preset;
+  const r = await api('memberSetAttendance', { activityId: st.aid, memberId: el.dataset.id, status: v.status, reason: v.status === 'ABSENT' ? reason : '', pin: v.pin || '' });
+  st.att[r.memberId] = r; closeModal(); render(); toast(v.status === 'JOIN' ? 'ยืนยันเข้าร่วมเรียบร้อย' : 'แจ้งลาเรียบร้อย');
+});
+ACT.hist = el => busy(el, async () => {
+  const v = formVals(), h = await api('getMemberHistory', { memberId: el.dataset.id, pin: v.pin || '' });
+  openModal(`<h2>ประวัติของฉัน</h2>${h.length ? h.map(x => `<div class="mrow" style="cursor:default"><div class="grow"><b>${esc(x.activity)}</b><div class="mut sm">${esc(x.time)}${x.reason ? ' · ' + esc(x.reason) : ''}</div></div>${statusTag(x.action)}</div>`).join('') : '<div class="empty">ยังไม่มีประวัติ</div>'}<div class="actions"><button class="btn" data-act="close">ปิด</button></div>`);
+});
+load();
+</script></body></html>
