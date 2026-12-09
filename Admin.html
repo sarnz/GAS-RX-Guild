@@ -193,7 +193,7 @@ ACT.doReset = el => busy(el, async () => { const r = await api('resetAttendance'
 
 /* ---------- Logs ---------- */
 function vLogs() {
-  const acts = ['JOIN', 'ABSENT', 'PENDING', 'RESET', 'PARTY_CHANGE', 'MEMBER_CREATE', 'MEMBER_UPDATE', 'MEMBER_DELETE', 'PARTY_CREATE', 'PARTY_EDIT', 'PARTY_DELETE', 'ACTIVITY_CREATE', 'ACTIVITY_EDIT', 'SETTINGS'];
+  const acts = ['JOIN', 'ABSENT', 'PENDING', 'RESET', 'PARTY_CHANGE', 'MEMBER_CREATE', 'MEMBER_UPDATE', 'MEMBER_DELETE', 'MEMBER_RENAME', 'PARTY_CREATE', 'PARTY_EDIT', 'PARTY_DELETE', 'ACTIVITY_CREATE', 'ACTIVITY_EDIT', 'SETTINGS'];
   return head('Attendance Logs', `<button class="btn" data-act="exportL">${ic('download', 16)} Export</button>`) + `<div class="filters" style="margin-bottom:14px;grid-template-columns:1fr 1fr"><select class="inp" data-bind="lact">${opts(A.d.activities.map(a => [a.id, a.name + ' · ' + dateTh(a.date)]), A.lf.activityId, 'ทุกกิจกรรม')}</select><select class="inp" data-bind="lact2">${opts(acts, A.lf.action, 'ทุก Action')}</select></div>
   <div class="card" style="padding:8px" id="logbox"><div class="skel"></div></div>`;
 }
@@ -207,7 +207,7 @@ function vSet() {
   const s = A.d.settings, chk = (k, label) => `<label class="f"><input type="checkbox" name="${k}" ${s[k] === 'TRUE' ? 'checked' : ''}> ${label}</label>`;
   return head('ตั้งค่ากิลด์') + `<div class="grid g3"><div class="card" id="setf"><h3 style="margin-bottom:12px">ทั่วไป</h3><label class="f">ชื่อกิลด์<input class="inp" name="GUILD_NAME" maxlength="40" value="${esc(s.GUILD_NAME)}"></label>
   <label class="f">URL โลโก้ (https)<input class="inp" name="GUILD_LOGO" value="${esc(s.GUILD_LOGO)}"></label><label class="f">ขนาด Party เริ่มต้น<input class="inp" name="MAX_PARTY_SIZE" type="number" min="1" max="10" value="${esc(s.MAX_PARTY_SIZE)}"></label>
-  <label class="f">กิจกรรมเริ่มต้น<select class="inp" name="DEFAULT_ACTIVITY">${opts(['GVG', 'KVM'], s.DEFAULT_ACTIVITY)}</select></label>${chk('ENABLE_PIN', 'บังคับ PIN เมื่อสมาชิกเปลี่ยนสถานะ')}${chk('SHOW_MEMBER_HISTORY', 'แสดงประวัติการลาให้สมาชิก')}
+  <label class="f">กิจกรรมเริ่มต้น<select class="inp" name="DEFAULT_ACTIVITY">${opts(['GVG', 'KVM'], s.DEFAULT_ACTIVITY)}</select></label>${chk('ENABLE_PIN', 'บังคับ PIN เมื่อสมาชิกเปลี่ยนสถานะ')}${chk('SHOW_MEMBER_HISTORY', 'แสดงประวัติการลาให้สมาชิก')}${chk('ALLOW_MEMBER_RENAME', 'ให้สมาชิกเปลี่ยนชื่อตัวละครเอง (ต้องเปิด PIN)')}
   <h3 style="margin:8px 0 12px">Discord / Reset อัตโนมัติ</h3>${chk('ENABLE_DISCORD', 'เปิดแจ้งเตือน Discord')}${chk('DISCORD_NOTIFY_JOIN', 'แจ้งเตือนเมื่อเข้าร่วมด้วย')}${chk('AUTO_RESET_ENABLED', 'เปิด Reset อัตโนมัติ (ต้องติดตั้ง Trigger)')}
   <p class="mut sm">Webhook URL ตั้งใน Script Properties เท่านั้น (ไม่แสดงที่นี่)</p><button class="btn pri" data-act="saveS" ${isLeader() ? '' : 'disabled'}>บันทึกการตั้งค่า</button></div>
   <div class="card"><h3 style="margin-bottom:12px">บัญชีของฉัน</h3><label class="f">Password เดิม<input class="inp" id="op" type="password" autocomplete="current-password"></label><label class="f">Password ใหม่ (8+ ตัว)<input class="inp" id="np" type="password" autocomplete="new-password"></label><button class="btn" data-act="chPw">เปลี่ยน Password</button></div>

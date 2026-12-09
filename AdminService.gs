@@ -28,7 +28,7 @@ function saveSettings_(p, s) {
   var v = p.settings || {}, out = {};
   Object.keys(DEFAULT_SETTINGS).forEach(function (k) {
     if (v[k] === undefined) return;
-    if (['ENABLE_PIN', 'ENABLE_DISCORD', 'DISCORD_NOTIFY_JOIN', 'SHOW_MEMBER_HISTORY', 'AUTO_RESET_ENABLED'].indexOf(k) >= 0) out[k] = v[k] ? 'TRUE' : 'FALSE';
+    if (['ENABLE_PIN', 'ENABLE_DISCORD', 'DISCORD_NOTIFY_JOIN', 'SHOW_MEMBER_HISTORY', 'AUTO_RESET_ENABLED', 'ALLOW_MEMBER_RENAME'].indexOf(k) >= 0) out[k] = v[k] ? 'TRUE' : 'FALSE';
     else if (k === 'GUILD_NAME') { out[k] = clean_(v[k], 40); if (!out[k]) throw new AppError('ชื่อกิลด์ห้ามว่าง', 'VALID'); }
     else if (k === 'GUILD_LOGO') { var u = String(v[k] || '').trim(); if (u && !/^https:\/\/[^\s"'<>]+$/.test(u)) throw new AppError('URL โลโก้ต้องขึ้นต้น https://', 'VALID'); out[k] = u; }
     else if (k === 'MAX_PARTY_SIZE') { var n = toInt_(v[k], 5); if (n < 1 || n > 10) throw new AppError('ขนาด Party 1-10', 'VALID'); out[k] = String(n); }

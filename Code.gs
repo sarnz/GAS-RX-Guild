@@ -15,7 +15,7 @@ function api(action, token, payload) {
     var p = payload && typeof payload === 'object' ? payload : {};
     var pub = {
       getInitialData: getInitialData_, memberSetAttendance: memberSetAttendance_,
-      getMemberHistory: getMemberHistory_, adminLogin: adminLogin_
+      getMemberHistory: getMemberHistory_, memberRename: memberRename_, adminLogin: adminLogin_
     };
     var adm = {
       getAdminExtra: getAdminExtra_, getLogs: getLogs_, saveSettings: saveSettings_, saveAdmin: saveAdmin_, changePassword: changePassword_,

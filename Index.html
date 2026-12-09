@@ -94,7 +94,7 @@ ACT.member = el => {
     <div id="rs" style="display:${a.status === 'ABSENT' ? 'block' : 'none'};margin-top:12px"><label class="f">เหตุผล<select class="inp" name="preset">${opts(REASONS.concat(['อื่น ๆ (กรอกเอง)']), REASONS.includes(a.reason) ? a.reason : (a.reason ? 'อื่น ๆ (กรอกเอง)' : ''))}</select></label>
       <label class="f" id="cu" style="display:none">กรอกเหตุผลเอง<input class="inp" name="custom" maxlength="100" value="${REASONS.includes(a.reason) ? '' : esc(a.reason || '')}"></label></div>
     ${pin ? '<label class="f" style="margin-top:12px">PIN 4 หลัก<input class="inp" name="pin" type="password" inputmode="numeric" maxlength="4" autocomplete="off" placeholder="••••"></label>' : ''}`}
-    <div class="actions">${set.SHOW_MEMBER_HISTORY === 'TRUE' ? `<button class="btn sm" data-act="hist" data-id="${esc(m.id)}">${ic('history', 16)} ประวัติการลา</button>` : ''}<button class="btn" data-act="close">ยกเลิก</button>${closed ? '' : `<button class="btn pri" data-act="save" data-id="${esc(m.id)}">ยืนยัน</button>`}</div>`);
+    <div class="actions">${set.ALLOW_MEMBER_RENAME === 'TRUE' && pin ? `<button class="btn sm" data-act="rename" data-id="${esc(m.id)}">${ic('pencil', 16)} เปลี่ยนชื่อ</button>` : ''}${set.SHOW_MEMBER_HISTORY === 'TRUE' ? `<button class="btn sm" data-act="hist" data-id="${esc(m.id)}">${ic('history', 16)} ประวัติการลา</button>` : ''}<button class="btn" data-act="close">ยกเลิก</button>${closed ? '' : `<button class="btn pri" data-act="save" data-id="${esc(m.id)}">ยืนยัน</button>`}</div>`);
   const sync = () => { if (!$('#rs')) return; const v = formVals().status; $('#rs').style.display = v === 'ABSENT' ? 'block' : 'none'; $('#cu').style.display = formVals().preset.startsWith('อื่น ๆ') ? 'block' : 'none'; };
   $('#modal-root').onchange = sync; sync();
 };
@@ -103,6 +103,16 @@ ACT.save = el => busy(el, async () => {
   const reason = v.preset && v.preset.startsWith('อื่น ๆ') ? (v.custom || '').trim() : v.preset;
   const r = await api('memberSetAttendance', { activityId: st.aid, memberId: el.dataset.id, status: v.status, reason: v.status === 'ABSENT' ? reason : '', pin: v.pin || '' });
   st.att[r.memberId] = r; closeModal(); render(); toast(v.status === 'JOIN' ? 'ยืนยันเข้าร่วมเรียบร้อย' : 'แจ้งลาเรียบร้อย');
+});
+ACT.rename = el => {
+  const m = byId(st.d.members, el.dataset.id);
+  openModal(`<h2>เปลี่ยนชื่อตัวละคร</h2><p class="mut sm">ชื่อปัจจุบัน: ${esc(m.name)}</p><label class="f">ชื่อใหม่<input class="inp" name="newName" maxlength="30"></label>
+  <label class="f">PIN 4 หลัก<input class="inp" name="pin" type="password" inputmode="numeric" maxlength="4" autocomplete="off" placeholder="••••"></label>
+  <div class="actions"><button class="btn" data-act="close">ยกเลิก</button><button class="btn pri" data-act="renameGo" data-id="${esc(m.id)}">บันทึกชื่อ</button></div>`);
+};
+ACT.renameGo = el => busy(el, async () => {
+  const v = formVals(), r = await api('memberRename', { memberId: el.dataset.id, newName: v.newName, pin: v.pin || '' });
+  byId(st.d.members, el.dataset.id).name = r.name; closeModal(); render(); toast('เปลี่ยนชื่อเป็น ' + r.name + ' แล้ว');
 });
 ACT.hist = el => busy(el, async () => {
   const v = formVals(), h = await api('getMemberHistory', { memberId: el.dataset.id, pin: v.pin || '' });

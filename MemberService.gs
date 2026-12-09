@@ -79,3 +79,26 @@ function importMembers_(p, s) {
     return { added: add.length, errors: errors.slice(0, 20) };
   });
 }
+
+/** สมาชิกเปลี่ยนชื่อตัวเอง — ต้องเปิด PIN และกรอก PIN ถูกต้อง, จำกัด 3 ครั้ง/6 ชม., ตรวจชื่อซ้ำ, บันทึก Logs */
+function memberRename_(p) {
+  var set = getSettings_();
+  if (!isTrue_(set.ALLOW_MEMBER_RENAME)) throw new AppError('Admin ปิดการเปลี่ยนชื่อด้วยตัวเอง', 'FORBIDDEN');
+  if (!isTrue_(set.ENABLE_PIN)) throw new AppError('การเปลี่ยนชื่อต้องเปิดใช้ PIN', 'FORBIDDEN');
+  var name = clean_(p.newName, 30);
+  if (!name) throw new AppError('กรุณากรอกชื่อใหม่', 'VALID');
+  var m = readAll_('Members').filter(function (x) { return x.ID === clean_(p.memberId, 20); })[0];
+  if (!m || !isTrue_(m.IsActive)) throw new AppError('ไม่พบสมาชิก', 'NOT_FOUND');
+  verifyMemberPin_(m, p.pin);
+  var c = CacheService.getScriptCache(), key = 'rn:' + m.ID, n = toInt_(c.get(key));
+  if (n >= 3) throw new AppError('เปลี่ยนชื่อได้ไม่เกิน 3 ครั้งใน 6 ชั่วโมง', 'LIMIT');
+  if (name === m.CharacterName) throw new AppError('ชื่อใหม่ซ้ำกับชื่อเดิม', 'VALID');
+  return withLock_(function () {
+    var dup = readAll_('Members').filter(function (x) { return String(x.CharacterName).toLowerCase() === name.toLowerCase() && x.ID !== m.ID; })[0];
+    if (dup) throw new AppError('มีชื่อตัวละครนี้แล้ว', 'DUP');
+    updateObj_('Members', 'ID', m.ID, { CharacterName: name, UpdatedAt: nowStr_() });
+    c.put(key, String(n + 1), 21600);
+    logEvent_('', m.ID, 'MEMBER_RENAME', m.CharacterName, name, '', 'member:' + m.CharacterName);
+    return { name: name };
+  });
+}
